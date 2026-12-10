@@ -75,3 +75,7 @@ settings.local.json
 
 # Generated changelog page (built by CI, deployed to GitHub Pages)
 /docs/changelog/
+
+# Local docs / RAW test samples
+/dokumentasi.md
+/test-raw-samples/
