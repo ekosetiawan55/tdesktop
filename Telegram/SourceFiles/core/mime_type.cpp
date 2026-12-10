@@ -185,6 +185,11 @@ bool FileIsImage(const QString &name, const QString &mime) {
 		: (DetectNameType(name) == NameType::Image);
 }
 
+bool FileIsRawImage(const QString &name) {
+	static const auto kRaw = SplitExtensions(u"arw cr2 cr3 dng nef raf"_q);
+	return kRaw.contains(FileExtension(name).toLower());
+}
+
 std::shared_ptr<QMimeData> ShareMimeMediaData(
 		not_null<const QMimeData*> original) {
 	auto result = std::make_shared<QMimeData>();
@@ -266,8 +271,9 @@ QString FileExtension(const QString &filepath) {
 
 NameType DetectNameType(const QString &filepath) {
 	static const auto kImage = SplitExtensions(u"\
-afdesign ai avif bmp dng gif heic icns ico jfif jpeg jpg jpg-large jxl nef \
-png png-large psd qoi raw sketch svg tga tif tiff webp"_q);
+afdesign ai arw avif bmp cr2 cr3 dng gif heic icns ico jfif jpeg jpg \
+jpg-large jxl nef png png-large psd qoi raf raw sketch svg tga tif tiff \
+webp"_q);
 	static const auto kVideo = SplitExtensions(u"\
 3g2 3gp 3gpp aep avi flv h264 m4s m4v mkv mov mp4 mpeg mpg ogv srt tgs tgv \
 vob webm wmv"_q);

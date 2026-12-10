@@ -494,7 +494,8 @@ void PrepareDetails(PreparedFile &file, int previewWidth, int sideLimit) {
 	if (const auto image = std::get_if<Image>(
 			&file.information->media)) {
 		Assert(!image->data.isNull());
-		if (ValidPhotoForAlbum(*image, file.information->filemime)) {
+		if (ValidPhotoForAlbum(*image, file.information->filemime)
+			&& !Core::FileIsRawImage(file.path)) {
 			UpdateImageDetails(file, previewWidth, sideLimit);
 			file.type = PreparedFile::Type::Photo;
 		} else {

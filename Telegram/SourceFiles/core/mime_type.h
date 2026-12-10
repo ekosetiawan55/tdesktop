@@ -50,6 +50,7 @@ private:
 [[nodiscard]] bool IsMimeAcceptedForPhotoVideoAlbum(const QString &mime);
 
 [[nodiscard]] bool FileIsImage(const QString &name, const QString &mime);
+[[nodiscard]] bool FileIsRawImage(const QString &name);
 
 [[nodiscard]] std::shared_ptr<QMimeData> ShareMimeMediaData(
 	not_null<const QMimeData*> original);

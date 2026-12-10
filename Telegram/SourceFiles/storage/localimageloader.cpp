@@ -52,6 +52,9 @@ constexpr auto kThumbnailQuality = 87;
 constexpr auto kThumbnailSize = 320;
 constexpr auto kPhotoUploadPartSize = 32 * 1024;
 constexpr auto kRecompressAfterBpp = 4;
+constexpr auto kMaxRawScanBytes = qsizetype(256 * 1024 * 1024);
+constexpr auto kMaxRawPreviewBytes = qsizetype(64 * 1024 * 1024);
+constexpr auto kMaxRawPreviewAttempts = 8;
 
 using Ui::ValidateThumbDimensions;
 
@@ -95,6 +98,154 @@ struct PreparedFileThumbnail {
 		MTP_int(result.image.height()),
 		MTP_int(0));
 	return result;
+}
+
+[[nodiscard]] std::optional<QSize> RawPreviewDimensions(
+		const QByteArray &data,
+		qsizetype start,
+		qsizetype limit) {
+	const auto byteAt = [&data](qsizetype i) {
+		return static_cast<unsigned char>(data[i]);
+	};
+	auto pos = start + 2;
+	while (pos + 1 < limit) {
+		if (byteAt(pos) != 0xFF) {
+			return std::nullopt;
+		}
+		auto markerAt = pos + 1;
+		while (markerAt < limit && byteAt(markerAt) == 0xFF) {
+			++markerAt;
+		}
+		if (markerAt >= limit) {
+			return std::nullopt;
+		}
+		const auto marker = byteAt(markerAt);
+		if (marker == 0x00 || marker == 0xD8 || marker == 0xD9
+			|| marker == 0xDA) {
+			return std::nullopt;
+		}
+		if ((marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
+			pos = markerAt + 1;
+			continue;
+		}
+		if (markerAt + 2 >= limit) {
+			return std::nullopt;
+		}
+		const auto length = (qsizetype(byteAt(markerAt + 1)) << 8)
+			+ qsizetype(byteAt(markerAt + 2));
+		if (length < 2) {
+			return std::nullopt;
+		}
+		const auto isSof = (marker == 0xC0 || marker == 0xC1
+			|| marker == 0xC2 || marker == 0xC3 || marker == 0xC5
+			|| marker == 0xC6 || marker == 0xC7 || marker == 0xC9
+			|| marker == 0xCA || marker == 0xCB || marker == 0xCD
+			|| marker == 0xCE || marker == 0xCF);
+		if (isSof) {
+			if (length < 7 || markerAt + 7 >= limit) {
+				return std::nullopt;
+			}
+			const auto height = (qint32(byteAt(markerAt + 4)) << 8)
+				+ qint32(byteAt(markerAt + 5));
+			const auto width = (qint32(byteAt(markerAt + 6)) << 8)
+				+ qint32(byteAt(markerAt + 7));
+			if (width <= 0 || height <= 0
+				|| !ValidateThumbDimensions(width, height)) {
+				return std::nullopt;
+			}
+			return QSize(width, height);
+		}
+		pos = markerAt + 1 + length;
+	}
+	return std::nullopt;
+}
+
+[[nodiscard]] Images::ReadResult ReadRawPreviewImage(
+		const QString &filepath,
+		const QByteArray &content) {
+	auto data = content;
+	if (data.isEmpty()) {
+		auto file = QFile(filepath);
+		if (!file.open(QIODevice::ReadOnly)
+			|| file.size() > kMaxRawScanBytes) {
+			return {};
+		}
+		data = file.readAll();
+	}
+	if (data.size() > kMaxRawScanBytes) {
+		return {};
+	}
+	const auto byteAt = [&data](qsizetype i) {
+		return static_cast<unsigned char>(data[i]);
+	};
+	struct Candidate {
+		int64 pixels = 0;
+		qsizetype offset = 0;
+		qsizetype length = 0;
+	};
+	auto candidates = std::vector<Candidate>();
+	for (qsizetype i = 0; i + 2 < data.size();) {
+		if (byteAt(i) != 0xFF || byteAt(i + 1) != 0xD8
+			|| byteAt(i + 2) != 0xFF) {
+			++i;
+			continue;
+		}
+		const auto limit = std::min(
+			data.size(),
+			i + kMaxRawPreviewBytes);
+		auto length = qsizetype(0);
+		for (auto j = i + 2; j + 1 < limit; ++j) {
+			if (byteAt(j) == 0xFF && byteAt(j + 1) == 0xD9) {
+				length = j + 2 - i;
+				break;
+			}
+		}
+		if (length > 0) {
+			if (const auto size = RawPreviewDimensions(
+					data,
+					i,
+					i + length)) {
+				candidates.push_back({
+					int64(size->width()) * int64(size->height()),
+					i,
+					length,
+				});
+			}
+		}
+		i += 2;
+	}
+	auto attempts = 0;
+	while (!candidates.empty() && attempts < kMaxRawPreviewAttempts) {
+		auto bestIndex = qsizetype(0);
+		for (auto index = qsizetype(1);
+			index < qsizetype(candidates.size());
+			++index) {
+			const auto &candidate = candidates[index];
+			const auto &best = candidates[bestIndex];
+			if (candidate.pixels > best.pixels
+				|| (candidate.pixels == best.pixels
+					&& candidate.length > best.length)) {
+				bestIndex = index;
+			}
+		}
+		const auto picked = candidates[bestIndex];
+		candidates.erase(candidates.begin() + bestIndex);
+		++attempts;
+		auto slice = data.mid(picked.offset, picked.length);
+		auto decoded = Images::Read({ .content = slice });
+		if (!decoded.image.isNull()
+			&& ValidateThumbDimensions(
+				decoded.image.width(),
+				decoded.image.height())) {
+			auto result = Images::ReadResult{};
+			result.image = std::move(decoded.image);
+			result.animated = false;
+			result.content = std::move(slice);
+			result.format = "jpeg";
+			return result;
+		}
+	}
+	return {};
 }
 
 [[nodiscard]] bool FileThumbnailUploadRequired(
@@ -684,11 +835,20 @@ bool FileLoadTask::CheckForImage(
 				.animated = success,
 			};
 		}
-		return Images::Read({
+		auto result = Images::Read({
 			.path = filepath,
 			.content = content,
 			.returnContent = true,
 		});
+		if (result.image.isNull() && Core::FileIsRawImage(filepath)) {
+			if (auto preview = ReadRawPreviewImage(
+					filepath,
+					content);
+				!preview.image.isNull()) {
+				result = std::move(preview);
+			}
+		}
+		return result;
 	}();
 	return FillImageInformation(
 		std::move(read.image),
