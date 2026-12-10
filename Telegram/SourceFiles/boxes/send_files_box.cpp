@@ -66,6 +66,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/toast/toast.h"
 #include "ui/widgets/fields/number_input.h"
 #include "ui/widgets/menu/menu_multiline_action.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
@@ -2291,6 +2292,19 @@ void SendFilesBox::setupSendWayControls() {
 		this,
 		tr::lng_edit_photo_editor_hint(tr::now),
 		st::editMediaHintLabel);
+
+	_archivePack.create(
+		this,
+		tr::lng_folder_archive_pack(tr::now));
+	_archivePack->setClickedCallback([=] {
+		archiveFiles(archivableIndices(false));
+	});
+	_archiveUnpack.create(
+		this,
+		tr::lng_folder_archive_unpack(tr::now));
+	_archiveUnpack->setClickedCallback([=] {
+		unpackArchives();
+	});
 }
 
 bool SendFilesBox::checkWithWay(Ui::SendFilesWay way, bool silent) const {
@@ -2327,6 +2341,9 @@ void SendFilesBox::updateSendWayControls() {
 		_show->session().settings().photoEditorHintShown()
 			? _list.canHaveEditorHintLabel()
 			: false);
+
+	_archivePack->setVisible(canArchiveAll());
+	_archiveUnpack->setVisible(hasArchives());
 }
 
 void SendFilesBox::setupCaption() {
@@ -2728,11 +2745,13 @@ void SendFilesBox::updateBoxSize() {
 		footerHeight += st::boxPhotoCaptionSkip + _caption->height();
 	}
 	footerHeight += _replyHeaderHeight.current();
-	const auto pairs = std::array<std::pair<RpWidget*, int>, 4>{ {
+	const auto pairs = std::array<std::pair<RpWidget*, int>, 6>{ {
 		{ _groupFiles.data(), st::boxPhotoCompressedSkip },
 		{ _sendImagesAsPhotos.data(), st::boxPhotoCompressedSkip },
 		{ _wayRemember.data(), st::boxPhotoCompressedSkip },
 		{ _hintLabel.data(), st::editMediaLabelMargins.top() },
+		{ _archivePack.data(), st::boxPhotoCompressedSkip },
+		{ _archiveUnpack.data(), st::boxPhotoCompressedSkip },
 	} };
 	for (const auto &pair : pairs) {
 		const auto pointer = pair.first;
@@ -2803,11 +2822,13 @@ void SendFilesBox::updateControlsGeometry() {
 			_aiButton->raise();
 		}
 	}
-	const auto pairs = std::array<std::pair<RpWidget*, int>, 4>{ {
+	const auto pairs = std::array<std::pair<RpWidget*, int>, 6>{ {
 		{ _hintLabel.data(), st::editMediaLabelMargins.top() },
 		{ _groupFiles.data(), st::boxPhotoCompressedSkip },
 		{ _sendImagesAsPhotos.data(), st::boxPhotoCompressedSkip },
 		{ _wayRemember.data(), st::boxPhotoCompressedSkip },
+		{ _archivePack.data(), st::boxPhotoCompressedSkip },
+		{ _archiveUnpack.data(), st::boxPhotoCompressedSkip },
 	} };
 	for (const auto &pair : ranges::views::reverse(pairs)) {
 		const auto pointer = pair.first;

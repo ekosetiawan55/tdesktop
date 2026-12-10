@@ -46,6 +46,7 @@ class EmojiButton;
 class AlbumPreview;
 class VerticalLayout;
 class FlatLabel;
+class LinkButton;
 class PopupMenu;
 } // namespace Ui
 
@@ -360,6 +361,8 @@ private:
 	object_ptr<Ui::Checkbox> _sendImagesAsPhotos = { nullptr };
 	object_ptr<Ui::Checkbox> _wayRemember = { nullptr };
 	object_ptr<Ui::FlatLabel> _hintLabel = { nullptr };
+	object_ptr<Ui::LinkButton> _archivePack = { nullptr };
+	object_ptr<Ui::LinkButton> _archiveUnpack = { nullptr };
 	rpl::variable<Ui::SendFilesWay> _sendWay = Ui::SendFilesWay();
 
 	rpl::variable<int> _footerHeight = 0;
